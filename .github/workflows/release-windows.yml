@@ -1,0 +1,60 @@
+name: Publicar ManoCursor para Windows
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v7
+
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Crear entorno e instalar dependencias
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements-dev.txt
+          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check -e . --no-deps
+
+      - name: Probar y compilar
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipInstall
+
+      - name: Conservar artefactos de la compilación
+        uses: actions/upload-artifact@v7
+        with:
+          name: ManoCursor-Windows
+          path: |
+            dist/ManoCursor-Windows-x64.zip
+            dist/SHA256SUMS.txt
+            dist/latest.json
+
+      - name: Publicar GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (& .\.venv\Scripts\python.exe -c "from manocursor import __version__; print(__version__)").Trim()
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "El tag ${{ github.ref_name }} no coincide con la versión v$version"
+          }
+          gh release create "${{ github.ref_name }}" `
+            .\dist\ManoCursor-Windows-x64.zip `
+            .\dist\SHA256SUMS.txt `
+            .\dist\latest.json `
+            --title "ManoCursor ${{ github.ref_name }}" `
+            --notes-file .\RELEASE_NOTES.md
