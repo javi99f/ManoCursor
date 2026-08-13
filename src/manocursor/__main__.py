@@ -41,7 +41,10 @@ def _run_smoke_test() -> None:
     try:
         frame = np.zeros((120, 160, 3), dtype=np.uint8)
         _append_smoke_log("antes-inferencia")
-        if tracker.process(frame, 1) is not None:
+        tracker.process(frame, 1)
+        if not tracker.wait_for_first_detection(timeout=10.0):
+            raise RuntimeError("El detector no terminó la primera inferencia")
+        if tracker.process(frame, 2) is not None:
             raise RuntimeError("Se detectó una mano en una imagen vacía")
         _append_smoke_log("inferencia-correcta")
     finally:
@@ -52,6 +55,9 @@ def _run_smoke_test() -> None:
 
 def main() -> None:
     multiprocessing.freeze_support()
+    from manocursor.pointer import enable_dpi_awareness
+
+    enable_dpi_awareness()
     if "--version" in sys.argv:
         print(__version__)
         return

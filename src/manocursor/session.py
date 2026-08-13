@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 
 import cv2
@@ -10,9 +11,15 @@ import numpy as np
 
 from .config import AppConfig
 from .geometry import ActiveRegion, ExponentialSmoother, Point, map_to_screen
-from .gestures import ActionKind, GestureEngine, GestureSnapshot
-from .pointer import WindowsPointer, f8_is_pressed
-from .tracking import HandObservation, HandTracker, draw_overlay
+from .gestures import ActionKind, GestureEngine, GestureSettings, GestureSnapshot
+from .pointer import F8HotkeyMonitor, WindowsPointer
+from .tracking import (
+    HandObservation,
+    HandTracker,
+    draw_overlay,
+    mirror_observation,
+    resize_to_max_width,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +39,7 @@ class ControlSession:
         self._commands: queue.SimpleQueue[tuple[str, object | None]] = queue.SimpleQueue()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._hotkey_monitor: F8HotkeyMonitor | None = None
         self._latest_lock = threading.Lock()
         self._latest_hand_point: Point | None = None
         self._region = ActiveRegion(
@@ -49,6 +57,8 @@ class ControlSession:
         if self.running:
             return
         self._stop_event.clear()
+        self._hotkey_monitor = F8HotkeyMonitor(self.request_toggle_pause)
+        self._hotkey_monitor.start()
         self._thread = threading.Thread(target=self._run, name="ManoCursorCamera", daemon=True)
         self._thread.start()
 
@@ -56,6 +66,9 @@ class ControlSession:
         self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+        if self._hotkey_monitor:
+            self._hotkey_monitor.stop()
+            self._hotkey_monitor = None
 
     def request_toggle_pause(self) -> None:
         self._commands.put(("toggle_pause", None))
@@ -91,6 +104,7 @@ class ControlSession:
             capture = cv2.VideoCapture(self.config.camera_index, backend)
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.config.camera_width)
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config.camera_height)
+            capture.set(cv2.CAP_PROP_FPS, self.config.camera_fps)
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             if not capture.isOpened():
                 raise RuntimeError(
@@ -102,11 +116,17 @@ class ControlSession:
             pointer = WindowsPointer()
             screen_width, screen_height = pointer.screen_size()
             smoother = ExponentialSmoother(self.config.smoothing)
-            engine = GestureEngine()
-            last_frame_time = time.perf_counter()
+            engine = GestureEngine(
+                GestureSettings(
+                    pinch_close_ratio=self.config.pinch_sensitivity,
+                    pinch_open_ratio=min(self.config.pinch_sensitivity + 0.16, 0.72),
+                )
+            )
             fps = 0.0
-            last_f8 = False
+            frame_times: deque[float] = deque(maxlen=60)
             last_label = "En pausa"
+            last_preview_time = 0.0
+            preview_interval = 1.0 / 30.0
 
             while not self._stop_event.is_set():
                 region, command_snapshot = self._drain_commands(engine)
@@ -115,23 +135,15 @@ class ControlSession:
                 if command_snapshot:
                     last_label = command_snapshot.label
 
-                pressed = f8_is_pressed()
-                if pressed and not last_f8:
-                    snapshot = engine.toggle_paused()
-                    self._execute_snapshot(pointer, snapshot)
-                    last_label = snapshot.label
-                last_f8 = pressed
-
                 ok, frame = capture.read()
                 if not ok or frame is None:
                     raise RuntimeError(
                         "La cámara dejó de entregar imagen. Reinicia Camo o selecciona otra cámara."
                     )
-                if self.config.mirror:
-                    frame = cv2.flip(frame, 1)
-
                 now = time.perf_counter()
                 observation = tracker.process(frame, round(now * 1000))
+                if observation and self.config.mirror:
+                    observation = mirror_observation(observation)
                 with self._latest_lock:
                     self._latest_hand_point = observation.pointer if observation else None
 
@@ -148,7 +160,6 @@ class ControlSession:
                         hand_visible=True,
                         pointer=smoothed,
                         pinch_ratio=observation.pinch_ratio,
-                        palm_open=observation.palm_open,
                     )
                 else:
                     smoother.reset()
@@ -157,22 +168,31 @@ class ControlSession:
                         hand_visible=False,
                         pointer=None,
                         pinch_ratio=None,
-                        palm_open=False,
                     )
                 self._execute_snapshot(pointer, snapshot)
                 last_label = snapshot.label
-
-                delta = max(now - last_frame_time, 0.0001)
-                instant_fps = 1.0 / delta
-                fps = instant_fps if fps == 0.0 else fps * 0.88 + instant_fps * 0.12
-                last_frame_time = now
-                annotated = draw_overlay(
+                frame_times.append(now)
+                if len(frame_times) >= 2:
+                    elapsed = max(frame_times[-1] - frame_times[0], 0.0001)
+                    fps = (len(frame_times) - 1) / elapsed
+                if now - last_preview_time < preview_interval:
+                    continue
+                last_preview_time = now
+                preview_frame = resize_to_max_width(
                     frame,
+                    400,
+                    interpolation=cv2.INTER_LINEAR,
+                )
+                if self.config.mirror:
+                    preview_frame = cv2.flip(preview_frame, 1)
+                annotated = draw_overlay(
+                    preview_frame,
                     observation,
                     self._region,
                     status=last_label,
                     paused=engine.paused,
                     fps=fps,
+                    pinch_threshold=self.config.pinch_sensitivity,
                 )
                 self._emit(
                     SessionUpdate(

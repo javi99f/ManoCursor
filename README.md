@@ -12,7 +12,7 @@ Descarga `ManoCursor-Windows-x64.zip`, extrae la carpeta completa y abre
 `ManoCursor.exe`. El ejecutable no está firmado digitalmente y Windows puede
 mostrar una advertencia de SmartScreen.
 
-## Gestos de la primera versión
+## Gestos
 
 | Gesto | Acción |
 | --- | --- |
@@ -21,8 +21,7 @@ mostrar una advertencia de SmartScreen.
 | Dos pinzas breves | Doble clic izquierdo |
 | Mantener la pinza sin mover | Clic derecho |
 | Mantener la pinza y mover | Arrastrar |
-| Palma abierta durante un segundo | Pausar o reanudar |
-| Tecla `F8` | Pausa de emergencia |
+| Tecla `F8` o botón de pausa | Pausar o reanudar |
 
 ## Uso
 
@@ -35,6 +34,14 @@ mostrar una advertencia de SmartScreen.
 
 ManoCursor empieza pausado para impedir movimientos accidentales. Si se pierde
 la mano durante un arrastre, la aplicación suelta automáticamente el botón.
+La palma abierta no pausa el control. Si la pinza te cuesta, mueve el ajuste
+**Sensibilidad de la pinza** hacia la derecha.
+
+ManoCursor solicita a Camo vídeo 720p a 60 FPS. MediaPipe reancla la mano de
+forma periódica y el seguimiento óptico completa los fotogramas intermedios.
+El control intenta aprovechar los 60 FPS y la previsualización se actualiza a
+30 FPS para reservar capacidad al cursor. La frecuencia efectiva depende de
+que Camo, la cámara y el ordenador mantengan esa modalidad.
 
 ## Privacidad
 

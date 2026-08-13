@@ -35,7 +35,6 @@ class ManoCursorApp:
         self.root.minsize(920, 620)
         self.root.configure(bg=BACKGROUND)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
-        self.root.bind("<F8>", lambda _event: self.toggle_pause())
         self.root.bind("<space>", self._space_pressed)
 
         icon_path = resource_path("assets/icon.ico")
@@ -55,6 +54,7 @@ class ManoCursorApp:
         self.camera_var = IntVar(value=self.config.camera_index)
         self.mirror_var = BooleanVar(value=self.config.mirror)
         self.smoothing_var = DoubleVar(value=self.config.smoothing)
+        self.pinch_sensitivity_var = DoubleVar(value=self.config.pinch_sensitivity)
         self.update_var = BooleanVar(value=self.config.check_updates)
         self.status_var = StringVar(value="Preparado · el control empieza pausado")
         self.camera_status_var = StringVar(value="Sin cámara")
@@ -62,7 +62,7 @@ class ManoCursorApp:
 
         self._configure_styles()
         self._build_layout()
-        self.root.after(40, self._poll_session)
+        self.root.after(16, self._poll_session)
         if self.config.check_updates:
             self.root.after(700, self.check_updates)
 
@@ -89,11 +89,11 @@ class ManoCursorApp:
         style.configure("Horizontal.TScale", background=PANEL, troughcolor="#25344b")
 
     def _build_layout(self) -> None:
-        root_frame = ttk.Frame(self.root, style="Root.TFrame", padding=(24, 20, 24, 22))
+        root_frame = ttk.Frame(self.root, style="Root.TFrame", padding=(24, 14, 24, 14))
         root_frame.pack(fill="both", expand=True)
 
         header = ttk.Frame(root_frame, style="Root.TFrame")
-        header.pack(fill="x", pady=(0, 18))
+        header.pack(fill="x", pady=(0, 12))
         ttk.Label(header, text="ManoCursor", style="Title.TLabel").pack(side="left")
         ttk.Label(
             header,
@@ -121,13 +121,18 @@ class ManoCursorApp:
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
 
-        controls = ttk.Frame(body, style="Panel.TFrame", padding=20)
+        controls = ttk.Frame(body, style="Panel.TFrame", padding=(20, 14))
         controls.grid(row=0, column=0, sticky="nsew", padx=(0, 18))
         preview_card = ttk.Frame(body, style="Panel.TFrame", padding=14)
         preview_card.grid(row=0, column=1, sticky="nsew")
 
         ttk.Label(controls, text="Cámara", style="Panel.TLabel", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(controls, text="Elige Camo probando Cámara 0, 1, 2…", style="Muted.TLabel", wraplength=260).pack(anchor="w", pady=(3, 8))
+        ttk.Label(
+            controls,
+            text="Elige Camo · ManoCursor solicita 720p a 60 FPS",
+            style="Muted.TLabel",
+            wraplength=260,
+        ).pack(anchor="w", pady=(3, 8))
         self.camera_combo = ttk.Combobox(
             controls,
             textvariable=self.camera_var,
@@ -137,11 +142,20 @@ class ManoCursorApp:
         )
         self.camera_combo.pack(fill="x")
 
-        ttk.Checkbutton(controls, text="Vista en espejo", variable=self.mirror_var).pack(anchor="w", pady=(12, 3))
-        ttk.Label(controls, text="Estabilidad del cursor", style="Panel.TLabel").pack(anchor="w", pady=(14, 2))
+        ttk.Checkbutton(controls, text="Vista en espejo", variable=self.mirror_var).pack(anchor="w", pady=(10, 2))
+        ttk.Label(controls, text="Cursor · estabilidad ↔ rapidez", style="Panel.TLabel").pack(anchor="w", pady=(10, 2))
         self.smoothing_scale = ttk.Scale(controls, from_=0.12, to=0.72, variable=self.smoothing_var, orient="horizontal")
         self.smoothing_scale.pack(fill="x")
-        ttk.Label(controls, text="Izquierda: estable · Derecha: rápido", style="Muted.TLabel").pack(anchor="w", pady=(2, 14))
+
+        ttk.Label(controls, text="Pinza · precisa ↔ más fácil", style="Panel.TLabel").pack(anchor="w", pady=(10, 2))
+        self.pinch_sensitivity_scale = ttk.Scale(
+            controls,
+            from_=0.30,
+            to=0.52,
+            variable=self.pinch_sensitivity_var,
+            orient="horizontal",
+        )
+        self.pinch_sensitivity_scale.pack(fill="x", pady=(0, 12))
 
         self.start_button = ttk.Button(controls, text="Iniciar cámara", style="Accent.TButton", command=self.toggle_session)
         self.start_button.pack(fill="x", pady=(0, 8))
@@ -151,7 +165,7 @@ class ManoCursorApp:
         self.calibrate_button.pack(fill="x")
 
         separator = ttk.Separator(controls, orient="horizontal")
-        separator.pack(fill="x", pady=18)
+        separator.pack(fill="x", pady=11)
         ttk.Label(controls, text="Gestos", style="Panel.TLabel", font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 6))
         for text in (
             "Índice · mover",
@@ -160,7 +174,7 @@ class ManoCursorApp:
             "Pinza quieta · clic derecho",
             "Pinza en movimiento · arrastrar",
         ):
-            ttk.Label(controls, text=f"•  {text}", style="Muted.TLabel").pack(anchor="w", pady=2)
+            ttk.Label(controls, text=f"•  {text}", style="Muted.TLabel").pack(anchor="w", pady=1)
 
         status_card = ttk.Frame(preview_card, style="Card.TFrame", padding=(14, 11))
         status_card.pack(fill="x", pady=(0, 12))
@@ -179,7 +193,7 @@ class ManoCursorApp:
         self.preview_label.pack(fill="both", expand=True)
 
         footer = ttk.Frame(root_frame, style="Root.TFrame")
-        footer.pack(fill="x", pady=(14, 0))
+        footer.pack(fill="x", pady=(8, 0))
         ttk.Label(footer, text="Privado por diseño · la cámara se procesa solo en este ordenador", style="Subtitle.TLabel").pack(side="left")
         repo = ttk.Label(footer, text="GitHub · actualizaciones", style="Subtitle.TLabel", cursor="hand2")
         repo.pack(side="right")
@@ -281,6 +295,7 @@ class ManoCursorApp:
         self.config.camera_index = int(self.camera_var.get())
         self.config.mirror = bool(self.mirror_var.get())
         self.config.smoothing = float(self.smoothing_var.get())
+        self.config.pinch_sensitivity = float(self.pinch_sensitivity_var.get())
         self.config.check_updates = bool(self.update_var.get())
         save_config(self.config)
 
@@ -294,7 +309,7 @@ class ManoCursorApp:
                     break
             if latest:
                 self._apply_update(latest)
-        self.root.after(40, self._poll_session)
+        self.root.after(16, self._poll_session)
 
     def _apply_update(self, update: SessionUpdate) -> None:
         if update.error:
@@ -311,9 +326,16 @@ class ManoCursorApp:
         )
         if update.frame_rgb is not None:
             image = Image.fromarray(update.frame_rgb)
-            image.thumbnail((720, 510), Image.Resampling.LANCZOS)
-            self.preview_photo = ImageTk.PhotoImage(image=image)
-            self.preview_label.configure(image=self.preview_photo, text="")
+            image.thumbnail((720, 510), Image.Resampling.BILINEAR)
+            if (
+                self.preview_photo is None
+                or self.preview_photo.width() != image.width
+                or self.preview_photo.height() != image.height
+            ):
+                self.preview_photo = ImageTk.PhotoImage(image=image)
+                self.preview_label.configure(image=self.preview_photo, text="")
+            else:
+                self.preview_photo.paste(image)
 
     def check_updates(self) -> None:
         self.update_button.configure(state="disabled")
