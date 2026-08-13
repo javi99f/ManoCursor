@@ -23,11 +23,13 @@ class GestureAction:
 
 @dataclass(frozen=True, slots=True)
 class GestureSettings:
-    pinch_close_ratio: float = 0.28
-    pinch_open_ratio: float = 0.43
+    pinch_close_ratio: float = 0.40
+    pinch_open_ratio: float = 0.56
+    pinch_release_seconds: float = 0.045
     right_click_hold_seconds: float = 0.72
-    drag_distance: float = 34.0
-    palm_hold_seconds: float = 1.05
+    drag_hold_seconds: float = 0.18
+    drag_distance: float = 48.0
+    lost_hand_grace_seconds: float = 0.12
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,10 +48,10 @@ class GestureEngine:
         self._pinched = False
         self._pinch_started_at = 0.0
         self._pinch_start: Point | None = None
+        self._pinch_release_started_at: float | None = None
         self._dragging = False
         self._right_click_sent = False
-        self._palm_started_at: float | None = None
-        self._palm_latched = False
+        self._hand_lost_at: float | None = None
 
     @property
     def dragging(self) -> bool:
@@ -61,6 +63,7 @@ class GestureEngine:
             actions.append(GestureAction(ActionKind.LEFT_UP, self._pinch_start))
         self.paused = paused
         self._reset_pinch()
+        self._hand_lost_at = None
         actions.append(GestureAction(ActionKind.PAUSE_CHANGED))
         return GestureSnapshot(tuple(actions), "En pausa" if paused else "Control activo", paused)
 
@@ -74,33 +77,38 @@ class GestureEngine:
         hand_visible: bool,
         pointer: Point | None,
         pinch_ratio: float | None,
-        palm_open: bool,
     ) -> GestureSnapshot:
         actions: list[GestureAction] = []
 
         if not hand_visible or pointer is None or pinch_ratio is None:
+            if self._hand_lost_at is None:
+                self._hand_lost_at = now
+            if now - self._hand_lost_at < self.settings.lost_hand_grace_seconds:
+                label = "En pausa · pulsa F8 para reanudar" if self.paused else "Manteniendo gesto…"
+                return GestureSnapshot((), label, self.paused)
             if self._dragging:
                 actions.append(GestureAction(ActionKind.LEFT_UP, self._pinch_start))
             self._reset_pinch()
-            self._reset_palm()
             label = "En pausa" if self.paused else "Buscando una mano"
             return GestureSnapshot(tuple(actions), label, self.paused)
 
-        palm_action = self._update_palm(now, palm_open)
-        if palm_action:
-            paused_snapshot = self.toggle_paused()
-            return GestureSnapshot(
-                paused_snapshot.actions,
-                "Pausa activada" if self.paused else "Control reanudado",
-                self.paused,
-            )
+        self._hand_lost_at = None
 
         if self.paused:
             self._reset_pinch()
-            return GestureSnapshot((), "En pausa · palma abierta o F8 para reanudar", True)
+            return GestureSnapshot((), "En pausa · pulsa F8 o el botón para reanudar", True)
 
         if self._pinched:
-            pinch_now = pinch_ratio < self.settings.pinch_open_ratio
+            if pinch_ratio >= self.settings.pinch_open_ratio:
+                if self._pinch_release_started_at is None:
+                    self._pinch_release_started_at = now
+                pinch_now = (
+                    now - self._pinch_release_started_at
+                    < self.settings.pinch_release_seconds
+                )
+            else:
+                self._pinch_release_started_at = None
+                pinch_now = True
         else:
             pinch_now = pinch_ratio <= self.settings.pinch_close_ratio
 
@@ -116,9 +124,13 @@ class GestureEngine:
         start = self._pinch_start or pointer
         held_for = now - self._pinch_started_at
         moved = distance(start, pointer)
+        release_pending = self._pinch_release_started_at is not None
 
-        if not self._dragging and not self._right_click_sent:
-            if moved >= self.settings.drag_distance:
+        if not self._dragging and not self._right_click_sent and not release_pending:
+            if (
+                held_for >= self.settings.drag_hold_seconds
+                and moved >= self.settings.drag_distance
+            ):
                 self._dragging = True
                 actions.extend(
                     (
@@ -164,27 +176,10 @@ class GestureEngine:
             label = f"Mantén {remaining:.1f} s para clic derecho"
         return GestureSnapshot(tuple(actions), label, False)
 
-    def _update_palm(self, now: float, palm_open: bool) -> bool:
-        if not palm_open:
-            self._reset_palm()
-            return False
-        if self._palm_latched:
-            return False
-        if self._palm_started_at is None:
-            self._palm_started_at = now
-            return False
-        if now - self._palm_started_at >= self.settings.palm_hold_seconds:
-            self._palm_latched = True
-            return True
-        return False
-
-    def _reset_palm(self) -> None:
-        self._palm_started_at = None
-        self._palm_latched = False
-
     def _reset_pinch(self) -> None:
         self._pinched = False
         self._pinch_started_at = 0.0
         self._pinch_start = None
+        self._pinch_release_started_at = None
         self._dragging = False
         self._right_click_sent = False

@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## 0.1.1 - 2026-08-13
+
+- Eliminada la pausa automática por palma abierta; la pausa queda en el botón y `F8`.
+- Pinza más tolerante, con histéresis contra falsos finales y sensibilidad ajustable.
+- Retardo mínimo antes del arrastre para no convertir pinzas breves en arrastres.
+- Petición de vídeo Camo a 720p y 60 FPS.
+- Seguimiento óptico entre reanclajes de MediaPipe para actualizar el cursor hasta 60 FPS.
+- Previsualización a 30 FPS y sondeo de interfaz a 60 Hz.
+
 ## 0.1.0 - 2026-08-13
 
 - Primer prototipo de control del cursor mediante una mano.
